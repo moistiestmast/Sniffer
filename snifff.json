@@ -1,0 +1,19 @@
+[36m███████╗███╗   ██╗██╗███████╗███████╗███████╗██████╗ 
+██╔════╝████╗  ██║██║██╔════╝██╔════╝██╔════╝██╔══██╗
+███████╗██╔██╗ ██║██║█████╗  █████╗  █████╗  ██████╔╝
+╚════██║██║╚██╗██║██║██╔══╝  ██╔══╝  ██╔══╝  ██╔══██╗
+███████║██║ ╚████║██║██║     ██║     ███████╗██║  ██║
+╚══════╝╚═╝  ╚═══╝╚═╝╚═╝     ╚═╝     ╚══════╝╚═╝  ╚═╝
+[0m
+[33m[!] For use on networks you own or have explicit permission to monitor.[0m
+
+[36m[*][0m Monitor mode set on wlp4s0
+[36m[*][0m Interface : wlp4s0
+[36m[*][0m Output    : captured_packets.json
+[36m[*][0m Duration  : indefinite (Ctrl-C to stop)
+[36m[*][0m Capture started...
+
+
+[36m[*][0m Capture stopped. Total packets: 0
+[36m[*][0m Writing JSON to captured_packets.json ...
+[36m[*][0m Done. 0 packets written.
