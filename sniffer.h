@@ -7,6 +7,8 @@
 #include <signal.h>
 #include <pthread.h>
 
+#include <stdio.h>
+
 /* ── ANSI Colors ─────────────────────────────────────────────── */
 #define CLR_RESET   "\x1b[0m"
 #define CLR_RED     "\x1b[31m"
@@ -90,6 +92,9 @@ typedef struct {
     uint8_t  protocol;
     uint32_t packet_len;
     time_t   timestamp;
+    uint8_t  src_mac[6];
+    uint8_t  dst_mac[6];
+    uint8_t  _pad2[4]; // pad to 1840 bytes
 } parsed_packet_t;
 
 /* ── Global State ────────────────────────────────────────────── */
@@ -104,6 +109,13 @@ extern int          g_duration;        /* 0 = indefinite until Ctrl-C */
 extern parsed_packet_t  g_packets[];
 extern int              g_packet_count;
 extern pthread_mutex_t  g_packets_mutex;
+
+extern uint64_t g_raw_packet_count;
+extern uint64_t g_non_data_count;
+extern uint64_t g_protected_count;
+extern uint64_t g_llc_snap_fail;
+extern uint64_t g_not_ipv4;
+extern uint64_t g_parse_ipv4_fail;
 
 /* ── WPA2 Decryption State ───────────────────────────────────── */
 extern char           g_ssid[64];
@@ -140,11 +152,26 @@ int  setup_monitor_mode(const char* iface);
 void* capture_thread_func(void* arg);
 void  stop_capture(void);
 
-/* output.c */
+extern FILE* g_log_fp;
+
+typedef struct {
+    uint8_t  mac[6];
+    uint32_t packet_count;
+} device_freq_t;
+
+#define MAX_TRACKED_DEVICES 2048
+extern device_freq_t g_devices[MAX_TRACKED_DEVICES];
+extern int g_device_count;
+
 void log_info(const char* fmt, ...);
 void log_warn(const char* fmt, ...);
 void log_crit(const char* fmt, ...);
+void packet_handler(const parsed_packet_t* pkt);
 void print_packet(const parsed_packet_t* pkt);
+void track_mac(const uint8_t* mac);
+void track_80211_frame_macs(const uint8_t* frame);
+void print_device_report(void);
+void write_device_report_to_file(void);
 
 /* json.c */
 int  write_packets_to_json(const char* filepath);

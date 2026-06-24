@@ -66,6 +66,10 @@ int write_packets_to_json(const char* filepath) {
         fprintf(fp, "    {\n");
         fprintf(fp, "      \"timestamp\": %ld,\n",    (long)p->timestamp);
         fprintf(fp, "      \"protocol\": \"%s\",\n",  proto);
+        fprintf(fp, "      \"src_mac\": \"%02x:%02x:%02x:%02x:%02x:%02x\",\n",
+                p->src_mac[0], p->src_mac[1], p->src_mac[2], p->src_mac[3], p->src_mac[4], p->src_mac[5]);
+        fprintf(fp, "      \"dst_mac\": \"%02x:%02x:%02x:%02x:%02x:%02x\",\n",
+                p->dst_mac[0], p->dst_mac[1], p->dst_mac[2], p->dst_mac[3], p->dst_mac[4], p->dst_mac[5]);
         fprintf(fp, "      \"src_ip\": \"%s\",\n",    src);
         fprintf(fp, "      \"dst_ip\": \"%s\",\n",    dst);
         fprintf(fp, "      \"src_port\": %u,\n",      p->src_port);

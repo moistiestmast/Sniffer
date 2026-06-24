@@ -934,12 +934,15 @@ extern pcap_datalink
 extern pcap_datalink_val_to_name
 extern pcap_loop
 extern pcap_close
+extern pcap_set_rfmon
 extern log_crit
 extern log_info
 extern log_warn
 extern pthread_mutex_lock
 extern pthread_mutex_unlock
 extern print_packet
+extern packet_handler
+extern track_80211_frame_macs
 extern wpa2_process_eapol
 extern wpa2_try_decrypt_frame
 
@@ -975,8 +978,8 @@ on_packet:
     push r14
     push r15
 
-    ; Allocate 1824 bytes on stack for local parsed_packet_t
-    sub rsp, 1824
+    ; Allocate 1840 bytes on stack for local parsed_packet_t
+    sub rsp, 1840
     mov r15, rsp
 
     ; Save inputs
@@ -1000,7 +1003,7 @@ on_packet:
     ; Zero-initialize local parsed_packet_t
     mov rdi, r15
     xor eax, eax
-    mov ecx, 228 ; 1824 / 8
+    mov ecx, 230 ; 1840 / 8
     rep stosq
 
     ; Check datalink
@@ -1031,6 +1034,12 @@ on_packet:
     jmp .exit
 
 .eth_ok:
+    ; Copy MAC addresses (12 bytes) from eth_header_t to parsed_packet_t
+    mov r9, [rsp]
+    mov [r15 + 1824], r9
+    mov r9d, [rsp + 8]
+    mov [r15 + 1832], r9d
+
     mov ebx, dword [rsp + 16] ; rbx = ip_offset
     add rsp, 32
     jmp .parse_ipv4
@@ -1064,9 +1073,16 @@ on_packet:
     cmp edx, 2
     je .radiotap_type_ok
     inc qword [rel g_non_data_count]
+    call track_80211_frame_macs  ; rdi = wlan_data, track addr1/addr2
     jmp .exit
 
 .radiotap_type_ok:
+    ; Copy MAC addresses from 802.11 header (rdi) to parsed_packet_t (r15)
+    mov r8, [rdi + 10]
+    mov [r15 + 1824], r8
+    mov r8, [rdi + 4]
+    mov [r15 + 1830], r8
+
     test ecx, 0x4000 ; Protected?
     jz .radiotap_not_protected
     ; ── Protected frame: attempt WPA2 decryption ──────────────
@@ -1079,7 +1095,7 @@ on_packet:
     ; r13=data, r14=len; save rax (radiotap_len) in r9 first
     mov  eax, [rel g_pmk_valid]
     test eax, eax
-    jz   .exit                 ; no key → discard as before
+    jz   .radiotap_protected_track  ; no key → track MACs then exit
     ; Recompute radiotap_len (lost rax, but we have wlan_data in rdi)
     ; We're inside .datalink_radiotap: rdi=wlan_data, rsi=wlan_len
     ; radiotap_len = rdi - r13
@@ -1199,16 +1215,25 @@ on_packet:
     cmp edx, 2
     je .80211_type_ok
     inc qword [rel g_non_data_count]
+    ; rdi not available here (r13=data), use r13 directly
+    mov rdi, r13
+    call track_80211_frame_macs
     jmp .exit
 
 .80211_type_ok:
+    ; Copy MAC addresses from 802.11 header (r13) to parsed_packet_t (r15)
+    mov r8, [r13 + 10]
+    mov [r15 + 1824], r8
+    mov r8, [r13 + 4]
+    mov [r15 + 1830], r8
+
     test ecx, 0x4000
     jz .80211_not_protected
     ; ── Protected frame: attempt WPA2 decryption ──────────────
     inc qword [rel g_protected_count]
     mov  eax, [rel g_pmk_valid]
     test eax, eax
-    jz   .exit
+    jz   .raw80211_protected_track  ; no key → track MACs then exit
     ; mac_hdr_offset = 0 (no radiotap for DLT_IEEE802_11)
     mov  rdi, r13
     mov  rsi, r14
@@ -1451,12 +1476,12 @@ on_packet:
     cmp eax, 65536
     jae .unlock_mutex
 
-    imul rbx, rax, 1824
+    imul rbx, rax, 1840
     lea rdi, [rel g_packets]
     add rdi, rbx
 
     mov rsi, r15
-    mov rcx, 228
+    mov rcx, 230
     rep movsq
 
     inc dword [rel g_packet_count]
@@ -1465,15 +1490,23 @@ on_packet:
     lea rdi, [rel g_packets_mutex]
     call pthread_mutex_unlock
 
-    mov eax, [rel g_verbose]
-    test eax, eax
-    jz .exit
-
     mov rdi, r15
-    call print_packet
+    call packet_handler
+
+; Protected data frame, no WPA2 key — still track the MACs we can see.
+; rdi = wlan_data (radiotap path)
+.radiotap_protected_track:
+    call track_80211_frame_macs  ; rdi already = wlan_data
+    jmp .exit
+
+; Protected data frame (raw 802.11), no WPA2 key — track MACs from r13.
+.raw80211_protected_track:
+    mov rdi, r13
+    call track_80211_frame_macs
+    jmp .exit
 
 .exit:
-    add rsp, 1824
+    add rsp, 1840
     pop r15
     pop r14
     pop r13
@@ -1522,8 +1555,9 @@ capture_thread_func:
 
     mov rdi, [rel g_handle]
     call pcap_activate
+    ; pcap_activate: 0=ok, >0=warning (continue), <0=hard error
     test eax, eax
-    jz .pcap_activated
+    jns .pcap_activated          ; >= 0: success or warning, both are OK
 
     mov rdi, [rel g_handle]
     call pcap_geterr
